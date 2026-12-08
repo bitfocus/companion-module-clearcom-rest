@@ -7,12 +7,19 @@ import {
 	JsonValue,
 } from '@companion-module/base'
 import ModuleInstance from './main.js'
-import { getField, roleChoices, endpointChoices, portChoices, findKeysetIdForRole } from './arcadia.js'
+import {
+	getField,
+	roleChoices,
+	endpointChoices,
+	portChoices,
+	findKeysetIdForRole,
+	getRoleIdFromStatus,
+} from './arcadia.js'
 import { ControlDef, DeviceRecord, FeedbackStore } from './types.js'
 import { drawMeter, MeterStyle } from './indicators.js'
 
-function subscribe(instance: ModuleInstance, feedbackId: string, store: FeedbackStore): void {
-	instance.feedbackTriggers.set(feedbackId, store)
+function subscribe(instance: ModuleInstance, feedbackId: string, ...stores: FeedbackStore[]): void {
+	instance.feedbackTriggers.set(feedbackId, stores)
 }
 
 function unsubscribeFn(instance: ModuleInstance) {
@@ -28,9 +35,8 @@ function getKeysetForRole(instance: ModuleInstance, roleId: number, deviceType?:
 }
 
 function getStatusForRole(instance: ModuleInstance, roleId: number): DeviceRecord | null {
-	for (const [, status] of instance.endpointStatus) {
-		const assoc = status['association'] as DeviceRecord | undefined
-		if ((assoc?.['dpId'] as number | undefined) === roleId) return status
+	for (const status of instance.endpointStatus.values()) {
+		if (getRoleIdFromStatus(instance, status) === roleId) return status
 	}
 	return null
 }
@@ -45,9 +51,7 @@ interface CompanionValueFeedbackDefinition {
 }
 
 type FeedbackDef =
-	| CompanionBooleanFeedbackDefinition
-	| CompanionAdvancedFeedbackDefinition
-	| CompanionValueFeedbackDefinition
+	CompanionBooleanFeedbackDefinition | CompanionAdvancedFeedbackDefinition | CompanionValueFeedbackDefinition
 
 function buildDefsFor(
 	instance: ModuleInstance,
@@ -253,7 +257,7 @@ function buildManualFeedbacks(instance: ModuleInstance): Record<string, Feedback
 			options: [roleOption, keyOption],
 			unsubscribe: unsubscribeFn(instance),
 			callback: (feedback: { feedbackId: string; options: Record<string, unknown> }) => {
-				subscribe(instance, feedback.feedbackId, 'endpointStatus')
+				subscribe(instance, feedback.feedbackId, 'endpointStatus', 'rolesets')
 				const k = getKeyState(Number(feedback.options['roleId']), feedback.options['keyIndex'] as string)
 				return (k?.['currentState'] ?? false) as JsonValue
 			},
@@ -265,7 +269,7 @@ function buildManualFeedbacks(instance: ModuleInstance): Record<string, Feedback
 			options: [roleOption, keyOption],
 			unsubscribe: unsubscribeFn(instance),
 			callback: (feedback: { feedbackId: string; options: Record<string, unknown> }) => {
-				subscribe(instance, feedback.feedbackId, 'endpointStatus')
+				subscribe(instance, feedback.feedbackId, 'endpointStatus', 'rolesets')
 				const k = getKeyState(Number(feedback.options['roleId']), feedback.options['keyIndex'] as string)
 				return (k?.['volume'] ?? false) as JsonValue
 			},
@@ -277,7 +281,7 @@ function buildManualFeedbacks(instance: ModuleInstance): Record<string, Feedback
 			options: [roleOption, keyOption],
 			unsubscribe: unsubscribeFn(instance),
 			callback: (feedback: { feedbackId: string; options: Record<string, unknown> }) => {
-				subscribe(instance, feedback.feedbackId, 'keysets')
+				subscribe(instance, feedback.feedbackId, 'keysets', 'rolesets', 'connections', 'ports')
 				return getKeyAssign(Number(feedback.options['roleId']), Number(feedback.options['keyIndex'])) || false
 			},
 		},
@@ -285,15 +289,14 @@ function buildManualFeedbacks(instance: ModuleInstance): Record<string, Feedback
 		role_endpoint: {
 			type: 'value',
 			name: '[Role] Assigned Endpoint ID',
-			description: 'Returns the endpoint ID currently assigned to this role (via association.dpId)',
+			description: 'Returns the endpoint ID currently assigned to this role',
 			options: [roleOption],
 			unsubscribe: unsubscribeFn(instance),
 			callback: (feedback: { feedbackId: string; options: Record<string, unknown> }) => {
-				subscribe(instance, feedback.feedbackId, 'endpointStatus')
+				subscribe(instance, feedback.feedbackId, 'endpointStatus', 'rolesets')
 				const roleId = Number(feedback.options['roleId'])
 				for (const [epId, status] of instance.endpointStatus) {
-					const dpId = (status['association'] as DeviceRecord | undefined)?.['dpId'] as number | undefined
-					if (dpId === roleId) return epId
+					if (getRoleIdFromStatus(instance, status) === roleId) return epId
 				}
 				return false
 			},
@@ -305,10 +308,9 @@ function buildManualFeedbacks(instance: ModuleInstance): Record<string, Feedback
 			options: [epOption],
 			unsubscribe: unsubscribeFn(instance),
 			callback: (feedback: { feedbackId: string; options: Record<string, unknown> }) => {
-				subscribe(instance, feedback.feedbackId, 'endpointStatus')
+				subscribe(instance, feedback.feedbackId, 'endpointStatus', 'rolesets')
 				const status = instance.endpointStatus.get(Number(feedback.options['endpointId']))
-				const dpId = (status?.['association'] as DeviceRecord | undefined)?.['dpId'] as number | undefined
-				return dpId ?? false
+				return getRoleIdFromStatus(instance, status) ?? false
 			},
 		},
 

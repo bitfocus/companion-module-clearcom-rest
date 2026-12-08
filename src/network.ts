@@ -1,8 +1,9 @@
 import io, { Socket } from 'socket.io-client'
 import { makeLogger } from './logger.js'
 import { InstanceStatus } from '@companion-module/base'
+import { getRoleFromEndpoint } from './arcadia.js'
 import ModuleInstance from './main.js'
-import { DeviceRecord, DeviceInfo, EndpointUpdatedEvent, GpiUpdatedEvent } from './types.js'
+import { DeviceRecord, DeviceInfo, EndpointUpdatedEvent, FeedbackStore, GpiUpdatedEvent } from './types.js'
 
 let _instance: ModuleInstance | null = null
 const log = makeLogger('network', () => _instance?.config)
@@ -167,7 +168,7 @@ async function fetchRecords(
 	instance: ModuleInstance,
 	url: string,
 	process: (records: DeviceRecord[]) => void,
-	triggerStores: string[],
+	triggerStores: FeedbackStore[],
 ): Promise<void> {
 	const response = await getRequest<DeviceRecord[]>(url, instance)
 	process(response)
@@ -365,14 +366,13 @@ function handleEndpointUpdated(instance: ModuleInstance, event: EndpointUpdatedE
 		const isOffline = !isEmpty && value['status'] !== 'online'
 
 		if (isEmpty || isOffline) {
-			const dpId = (existing['association'] as DeviceRecord | undefined)?.['dpId'] as number | undefined
-			const offlineRole = dpId !== undefined ? instance.rolesets.get(dpId) : undefined
+			const offlineRole = getRoleFromEndpoint(instance, endpointId)
 			instance.endpointStatus.delete(endpointId)
 			log.info(`Beltpack ${endpointId} role=${offlineRole?.['name'] as string | undefined} offline`)
 		} else {
 			const merged: DeviceRecord = { ...existing, ...value }
 			instance.endpointStatus.set(endpointId, merged)
-			const role = instance.rolesets.get((merged['association'] as DeviceRecord | undefined)?.['dpId'] as number)
+			const role = getRoleFromEndpoint(instance, endpointId)
 			log.debug(
 				`Beltpack ${endpointId}: status=${merged['status'] as string} role=${role?.['name'] as string | undefined} ` +
 					`battery=${merged['batteryLevel'] as string}% rssi=${merged['rssi'] as string} ` +
@@ -383,9 +383,10 @@ function handleEndpointUpdated(instance: ModuleInstance, event: EndpointUpdatedE
 		return
 	}
 
-	if (event.path === 'liveStatus.keyState') {
+	if (event.path === 'liveStatus.keyState' || event.path === 'liveStatus.rolesetAssociation') {
 		if (Object.keys(existing).length > 0) {
-			instance.endpointStatus.set(endpointId, { ...existing, keyState: event.value })
+			const field = event.path === 'liveStatus.keyState' ? 'keyState' : 'rolesetAssociation'
+			instance.endpointStatus.set(endpointId, { ...existing, [field]: event.value })
 			instance.triggerFeedbacksForStore('endpointStatus')
 		}
 		return
@@ -580,6 +581,9 @@ export function connectSocket(instance: ModuleInstance): void {
 		let needsChoiceRebuild = false
 		for (const event of events) {
 			handleEndpointUpdated(instance, event)
+			if (event.path === 'liveStatus' || event.path === 'liveStatus.rolesetAssociation') {
+				needsChoiceRebuild = true
+			}
 			if (!event.path.startsWith('liveStatus')) {
 				const ep = instance.endpoints.get(event.endpointId)
 				const gid = ep?.['gid'] as string | undefined

@@ -12,6 +12,7 @@ import { UpgradeScripts } from './upgrades.js'
 import { UpdateActions } from './actions.js'
 import { UpdateFeedbacks } from './feedbacks.js'
 import { postRequest, fetchDevice } from './network.js'
+import { getRoleIdFromStatus } from './arcadia.js'
 import { makeLogger } from './logger.js'
 import { connect, disconnect, filterControlDefs } from './commands.js'
 import { loadSchemasAndRefs, clearSchemaCache } from './loadSchemas.js'
@@ -41,7 +42,7 @@ export default class ModuleInstance extends InstanceBase<ModuleTypes> {
 	controlDefs: ControlDef[] = []
 	keyAssignCapabilities: Record<string, KeyAssignCapabilities> = {}
 
-	feedbackTriggers: Map<string, FeedbackStore> = new Map()
+	feedbackTriggers: Map<string, FeedbackStore[]> = new Map()
 
 	nullingStatus: Map<number, string> = new Map()
 
@@ -97,10 +98,8 @@ export default class ModuleInstance extends InstanceBase<ModuleTypes> {
 	choicesFingerprint(): string {
 		const endpoints = [...this.endpoints.values()]
 			.map((e) => {
-				const dpId = (
-					this.endpointStatus.get(e['id'] as number)?.['association'] as Record<string, unknown> | undefined
-				)?.['dpId'] as number | undefined
-				return `${e['id'] as number}:${e['label'] as string}:${dpId ?? 0}`
+				const roleId = getRoleIdFromStatus(this, this.endpointStatus.get(e['id'] as number))
+				return `${e['id'] as number}:${e['label'] as string}:${roleId ?? ''}`
 			})
 			.join(',')
 		const rolesets = [...this.rolesets.values()].map((r) => `${r['id']}:${r['label'] ?? r['name']}`).join(',')
@@ -130,8 +129,8 @@ export default class ModuleInstance extends InstanceBase<ModuleTypes> {
 		UpdateVariableValues(this)
 	}
 
-	triggerFeedbacksForStore(store: string): void {
-		const ids = [...this.feedbackTriggers.entries()].filter(([_, s]) => s === store).map(([id]) => id)
+	triggerFeedbacksForStore(store: FeedbackStore): void {
+		const ids = [...this.feedbackTriggers.entries()].filter(([_, stores]) => stores.includes(store)).map(([id]) => id)
 		if (ids.length > 0) this.checkFeedbacks(ids[0], ...ids.slice(1))
 	}
 

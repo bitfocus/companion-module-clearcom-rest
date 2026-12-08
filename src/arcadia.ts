@@ -34,6 +34,17 @@ export function findKeysetIdForRole(instance: ModuleInstance, roleId: number, de
 	const keysetTypes = DEVICE_TYPE_TO_KEYSET_TYPE[deviceType] ?? [deviceType]
 	const roleset = instance.rolesets.get(roleId)
 	if (!roleset) return undefined
+	const references = roleset['keysets']
+	if (Array.isArray(references)) {
+		for (const reference of references as DeviceRecord[]) {
+			const id = reference?.['id']
+			if (typeof id !== 'number') continue
+			const type = instance.keysets.get(id)?.['type']
+			if (typeof type === 'string' && keysetTypes.includes(type)) return id
+		}
+		return undefined
+	}
+
 	const sessions = roleset['sessions'] as DeviceRecord | undefined
 	for (const session of Object.values(sessions ?? {}) as DeviceRecord[]) {
 		const candidateId = ((session['data'] as DeviceRecord | undefined)?.['settings'] as DeviceRecord | undefined)?.[
@@ -46,14 +57,23 @@ export function findKeysetIdForRole(instance: ModuleInstance, roleId: number, de
 	return undefined
 }
 
+export function getRoleIdFromStatus(instance: ModuleInstance, status: DeviceRecord | undefined): number | undefined {
+	const gid = status?.['rolesetAssociation']
+	if (typeof gid === 'string') {
+		for (const [id, role] of instance.rolesets) {
+			if (role['gid'] === gid) return id
+		}
+		return undefined
+	}
+	if (gid === null) return undefined
+	const association = status?.['association'] as DeviceRecord | undefined
+	return association?.['dpId'] as number | undefined
+}
+
 export function getRoleFromEndpoint(instance: ModuleInstance, endpointId: number): DeviceRecord | null {
 	_instance = instance
-	const status = instance.endpointStatus.get(endpointId)
-	if (!status) return null
-	const association = status['association'] as DeviceRecord | undefined
-	const dpId = association?.['dpId'] as number | undefined
-	if (dpId === undefined) return null
-	return instance.rolesets.get(dpId) ?? null
+	const roleId = getRoleIdFromStatus(instance, instance.endpointStatus.get(endpointId))
+	return roleId === undefined ? null : (instance.rolesets.get(roleId) ?? null)
 }
 
 export function endpointChoiceLabel(instance: ModuleInstance, ep: DeviceRecord): string {
@@ -223,12 +243,10 @@ async function putKeysets(
 }
 
 function findEndpointForRole(instance: ModuleInstance, roleId: number): number | null {
-	return (
-		[...instance.endpointStatus.keys()].find((id) => {
-			const association = instance.endpointStatus.get(id)?.['association'] as DeviceRecord | undefined
-			return (association?.['dpId'] as number | undefined) === roleId
-		}) ?? null
-	)
+	for (const [id, status] of instance.endpointStatus) {
+		if (getRoleIdFromStatus(instance, status) === roleId) return id
+	}
+	return null
 }
 
 export async function setKeyset(
