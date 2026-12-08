@@ -526,6 +526,7 @@ function buildMeterFeedback(): Record<string, CompanionAdvancedFeedbackDefinitio
 		meter: {
 			type: 'advanced',
 			name: '[Meter]',
+			affectedProperties: ['imageBuffer'],
 			options: [
 				{
 					type: 'dropdown',
