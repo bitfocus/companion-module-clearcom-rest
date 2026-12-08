@@ -4,6 +4,10 @@ See [HELP.md](./companion/HELP.md) and [LICENSE](./LICENSE)
 
 Changelog:
 
+### 0.5.1
+
+- Support for Arcadia FW 4.2.x
+
 ### 0.4.9
 
 - See if only leaving active ports fixes the port_leave timeout
